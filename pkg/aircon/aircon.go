@@ -70,6 +70,19 @@ type State struct {
 	Settings map[byte]string `json:"settings"`
 }
 
+// FanPercentage reports the selected fan strength. Zero means Auto. The
+// second result is false when the device did not report a valid fan setting.
+func (s State) FanPercentage() (int, bool) {
+	options := settings[Fan]
+	for level, option := range options {
+		if option.name == s.Settings[Fan] {
+			steps := len(options) - 1
+			return (level*100 + steps/2) / steps, true
+		}
+	}
+	return 0, false
+}
+
 var stateCodes = []byte{Power, Mode, Setpoint, RoomTemp, OutdoorTemp, Energy, Fan, AirDirection, Swing, Vertical, Horizontal}
 
 // ReadState polls the device. Pass its readable property map to skip unsupported
@@ -159,6 +172,20 @@ func (c *Client) SetTemperature(ctx context.Context, device Device, degrees int)
 	}
 	_, err := c.exchange(ctx, device, set, []property{{Setpoint, []byte{byte(degrees)}}})
 	return err
+}
+
+// SetFanPercentage selects Auto at zero and the nearest manual fan speed
+// between 1 and 100 percent. It leaves the air conditioner's power mode alone.
+func (c *Client) SetFanPercentage(ctx context.Context, device Device, percent int) error {
+	if percent < 0 || percent > 100 {
+		return errors.New("fan percentage must be between 0 and 100")
+	}
+	options := settings[Fan]
+	level := 0
+	if percent > 0 {
+		level = max(1, (percent*(len(options)-1)+50)/100)
+	}
+	return c.SetSetting(ctx, device, Fan, options[level].name)
 }
 
 // SetSetting changes a fan or airflow setting.

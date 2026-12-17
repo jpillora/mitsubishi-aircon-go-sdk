@@ -31,7 +31,7 @@ func TestMAC568IFEPollAndCommands(t *testing.T) {
 	go func() {
 		defer close(done)
 		buf := make([]byte, 2048)
-		for requestNumber := range 8 {
+		for requestNumber := range 20 {
 			n, addr, err := server.ReadFromUDPAddrPort(buf)
 			if err != nil {
 				done <- err
@@ -86,6 +86,23 @@ func TestMAC568IFEPollAndCommands(t *testing.T) {
 	state, err = client.ReadState(ctx, device, readable)
 	if err != nil || state.Mode != "heat" || state.Setpoint == nil || *state.Setpoint != 22 || state.Settings[Fan] != "auto" {
 		t.Fatalf("unexpected state after commands: %+v, %v", state, err)
+	}
+	for _, invalid := range []int{-1, 101} {
+		if err := client.SetFanPercentage(ctx, device, invalid); err == nil {
+			t.Fatalf("accepted invalid fan percentage %d", invalid)
+		}
+	}
+	for _, test := range []struct{ input, strength int }{{1, 13}, {72, 75}, {100, 100}, {0, 0}} {
+		if err := client.SetFanPercentage(ctx, device, test.input); err != nil {
+			t.Fatal(err)
+		}
+		state, err := client.ReadState(ctx, device, readable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, valid := state.FanPercentage(); !valid || got != test.strength || state.Mode != "heat" {
+			t.Fatalf("fan input %d produced %d (valid %t) in mode %s", test.input, got, valid, state.Mode)
+		}
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
